@@ -71,6 +71,9 @@ struct Aim(Option<Vec3>);
 #[derive(Default, Reflect, GizmoConfigGroup)]
 struct HintGizmos;
 
+#[derive(Resource, Default)]
+struct Par(u32);
+
 #[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum GameState {
     #[default]
@@ -127,6 +130,7 @@ fn main() {
         .init_resource::<DragStart>()
         .init_resource::<Aim>()
         .init_resource::<Strokes>()
+        .init_resource::<Par>()
         .init_state::<GameState>()
         .add_systems(Startup, (
                 setup_scene,
@@ -399,6 +403,7 @@ fn setup_level(
         Woman::spawn(&mut commands, &asset_server, spot.x, spot.y);
     }
 
+    commands.insert_resource(Par(maze.par()));
     commands.insert_resource(maze);
 }
 
@@ -716,12 +721,32 @@ fn show_game_over(mut commands: Commands) {
     );
 }
 
-fn show_clear(mut commands: Commands, strokes: Res<Strokes>) {
+fn score_name(strokes: u32, par: u32) -> &'static str {
+    if strokes == 1 {
+        return "HOLE IN ONE!";
+    }
+    match strokes as i32 - par as i32 {
+        i32::MIN..=-3 => "ALBATROSS!",
+        -2 => "EAGLE!",
+        -1 => "BIRDIE",
+        0 => "PAR",
+        1 => "BOGEY",
+        2 => "DOUBLE BOGEY",
+        _ => "OVER PAR",
+    }
+}
+
+fn show_clear(mut commands: Commands, strokes: Res<Strokes>, par: Res<Par>) {
     spawn_result_overlay(
         &mut commands,
         "CLEAR!",
         Color::srgb(1.0, 0.9, 0.2),
-        &format!("STROKES: {}", strokes.0),
+        &format!(
+            "{}\nSTROKES: {} PAR: {}",
+            score_name(strokes.0, par.0),
+            strokes.0,
+            par.0,
+        ),
         "NEXT MAZE",
         ResultKind::NextMaze,
     );
@@ -869,8 +894,12 @@ fn simplify(points: Vec<Vec3>) -> Vec<Vec3> {
     out
 }
 
-fn update_strokes_ui(strokes: Res<Strokes>, mut text: Single<&mut Text, With<StrokesText>>) {
-    if strokes.is_changed() {
-        text.0 = format!("STROKES: {}", strokes.0);
+fn update_strokes_ui(
+    strokes: Res<Strokes>,
+    par: Res<Par>,
+    mut text: Single<&mut Text, With<StrokesText>>,
+) {
+    if strokes.is_changed() || par.is_changed() {
+        text.0 = format!("STROKES: {} PAR: {}", strokes.0, par.0);
     }
 }

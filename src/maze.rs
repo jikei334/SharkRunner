@@ -11,6 +11,7 @@ const TILE: f32 = 4.0;
 const START_SAFE_DISTANCE: usize = 2;
 // 女性をマス内に置くとき、マスの端から空ける余白
 const WOMAN_MARGIN: f32 = 0.6;
+const PAR_DISTANCE: f32 = 14.0;
 
 
 // true が壁
@@ -197,6 +198,13 @@ impl Maze {
 
     pub fn trap_positions(&self) -> Vec<Vec2> {
         self.traps.iter().map(|&(c, r)| self.tile_to_world(c, r)).collect()
+    }
+
+    pub fn par(&self) -> u32 {
+        let Some(start) = self.world_to_tile(Vec2::ZERO) else { return 1; };
+        let Some(path) = self.shortest_path(start) else { return 1; };
+        let len: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
+        ((len / PAR_DISTANCE).ceil() as u32).max(1)
     }
 
     pub fn pick_women_spots(&self, women_count: usize, rng: &mut Rng) -> Vec<Vec2> {
