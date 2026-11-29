@@ -68,6 +68,9 @@ struct PointerInput {
 #[derive(Resource, Default)]
 struct Aim(Option<Vec3>);
 
+#[derive(Default, Reflect, GizmoConfigGroup)]
+struct HintGizmos;
+
 #[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum GameState {
     #[default]
@@ -118,6 +121,7 @@ fn main() {
                 ..default()
             }),
         )
+        .init_gizmo_group::<HintGizmos>()
         .insert_resource(ClearColor(Color::srgb(0.5, 0.7, 0.9)))
         .insert_resource(Seed::new_with_time())
         .init_resource::<DragStart>()
@@ -131,6 +135,7 @@ fn main() {
                 PoliceAnimations::setup,
                 WomanAnimations::setup,
                 Sfx::setup,
+                setup_gizmos,
         ))
         .add_systems(Update, (
                 update_hp_ui,
@@ -773,13 +778,40 @@ fn read_pointer(
 }
 
 const GUIDE_Y: f32 = 0.1;
+const PULL_HINT_LEN: f32 = 1.0;
+const HINT_GAP: f32 = 0.4;
+const HOP_SPEED: f32 = 4.0;
+const HOP_AMOUNT: f32 = 0.6;
+
+fn setup_gizmos(mut store: ResMut<GizmoConfigStore>) {
+    let (config, _) = store.config_mut::<DefaultGizmoConfigGroup>();
+    config.line.width = 5.0;
+
+    let (config, _) = store.config_mut::<HintGizmos>();
+    config.line.width = 7.0;
+    config.depth_bias = -1.0;
+}
+
+fn ground_arrow(from: Vec3, to: Vec3, tip: f32) -> [Vec3; 5] {
+    let dir = (to - from).normalize_or_zero();
+
+    let side = Vec3::new(-dir.z, 0.0, dir.x);
+    let base = to - dir * tip;
+    let left = base + side * tip * 0.6;
+    let right = base - side * tip * 0.6;
+    [from, to, left, to, right]
+}
 
 fn draw_guide(
     mut gizmos: Gizmos,
+    mut hint: Gizmos<HintGizmos>,
+    time: Res<Time>,
     maze: Res<Maze>,
-    player: Single<&Transform, With<Player>>,
+    aim: Res<Aim>,
+    player: Single<(&Transform, &Velocity, &Form), With<Player>>,
 ) {
-    let pos = player.translation;
+    let (transform, velocity, form) = player.into_inner();
+    let pos = transform.translation;
     let Some(start) = maze.world_to_tile(Vec2::new(pos.x, pos.z)) else { return; };
     let Some(path) = maze.shortest_path(start) else { return; };
 
@@ -793,7 +825,23 @@ fn draw_guide(
 
     let points = simplify(points);
     for seg in points.windows(2) {
-        gizmos.arrow(seg[0], seg[1], color).with_tip_length(0.6);
+        gizmos.linestrip(ground_arrow(seg[0], seg[1], 0.6), color);
+    }
+
+    // 止まっていて、まだ引っ張っていないときだけ、引く向きを示す
+    if velocity.0 == Vec3::ZERO && aim.0.is_none() {
+        if let [a, b, ..] = points.as_slice() {
+            let dir = (*b - *a).normalize_or_zero();
+            if dir != Vec3::ZERO {
+                let hop = (time.elapsed_secs() * HOP_SPEED).sin().abs() * HOP_AMOUNT;
+                let tail = Vec3::new(pos.x, GUIDE_Y, pos.z) - dir * (form.radius() + HINT_GAP + hop);
+                let hint_color = Color::srgb(0.3, 0.8, 1.0);
+                hint.linestrip(
+                    ground_arrow(tail, tail - dir * PULL_HINT_LEN, 0.8),
+                    hint_color,
+                );
+            }
+        }
     }
 }
 
