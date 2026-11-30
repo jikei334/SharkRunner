@@ -75,6 +75,9 @@ struct ViewMode {
 #[derive(Component)]
 struct ViewButtonText;
 
+#[derive(Component)]
+struct ViewFrame;
+
 const VIEW_MAX_OFFSET: f32 = 60.0;
 
 struct HoleSpec {
@@ -226,6 +229,7 @@ fn main() {
                 camera_follow,
                 draw_guide,
                 update_view_button_label,
+                update_view_frame,
             )
             .chain()
             .run_if(in_state(GameState::Playing)),
@@ -335,6 +339,27 @@ fn setup_ui(mut commands: Commands) {
                 )],
         ))
         .observe(on_view_button_click);
+
+    // 見渡しモードの枠
+    commands.spawn((
+            ViewFrame,
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                border: UiRect::all(Val::Px(8.0)),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            BorderColor::all(Color::srgb(1.0, 0.6, 0.1)),
+            Visibility::Hidden,
+            Pickable::IGNORE,
+            children![(
+                Text::new("VIEW MODE"),
+                TextFont { font_size: FontSize::Px(20.0), ..default() },
+                TextColor(Color::srgb(1.0, 0.6, 0.1)),
+            )],
+    ));
 }
 
 fn setup_scene(mut commands: Commands) {
@@ -1054,4 +1079,17 @@ fn view_pan(
         }
     }
     *last = Some(p.pos);
+}
+
+fn update_view_frame(
+    view: Res<ViewMode>,
+    mut frame: Single<&mut Visibility, With<ViewFrame>>,
+) {
+    if view.is_changed() {
+        **frame = if view.active {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+    }
 }
