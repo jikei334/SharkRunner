@@ -216,18 +216,18 @@ impl Maze {
             let c = 1 + rng.range(self.tile_cols() - 2);
             if self.walls[r][c]
                 || self.is_trap(c, r)
-                || self.is_near_start(r, c)
+                || self.is_near_start(c, r)
                 || spots.contains(&(c, r))
             {
                 continue;
             }
-            spots.push((r, c));
+            spots.push((c, r));
         }
 
         let max_offset = TILE / 2.0 - WOMAN_MARGIN;
         spots
             .into_iter()
-            .map(|(r, c)| {
+            .map(|(c, r)| {
                 let center = self.tile_to_world(c, r);
                 let dx = (rng.range(1001) as f32 / 500.0 - 1.0) * max_offset;
                 let dz = (rng.range(1001) as f32 / 500.0 - 1.0) * max_offset;
