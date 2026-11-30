@@ -74,6 +74,17 @@ struct HintGizmos;
 #[derive(Resource, Default)]
 struct Par(u32);
 
+#[derive(Resource, Default)]
+struct ViewMode {
+    active: bool,
+    offset: Vec2,
+}
+
+#[derive(Component)]
+struct ViewButtonText;
+
+const VIEW_MAX_OFFSET: f32 = 60.0;
+
 #[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum GameState {
     #[default]
@@ -131,6 +142,7 @@ fn main() {
         .init_resource::<Aim>()
         .init_resource::<Strokes>()
         .init_resource::<Par>()
+        .init_resource::<ViewMode>()
         .init_state::<GameState>()
         .add_systems(Startup, (
                 setup_scene,
@@ -180,6 +192,7 @@ fn main() {
             (
                 switch_form,
                 drag_input,
+                view_pan,
                 update_facing,
                 movement,
                 PlayerAnim::update,
@@ -192,6 +205,7 @@ fn main() {
                 check_health,
                 camera_follow,
                 draw_guide,
+                update_view_button_label,
             )
             .chain()
             .run_if(in_state(GameState::Playing)),
@@ -283,6 +297,24 @@ fn setup_ui(mut commands: Commands) {
                 )],
         ))
         .observe(on_form_button_click);
+    commands
+        .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    bottom: Val::Px(24.0),
+                    left: Val::Px(24.0),
+                    padding: UiRect::axes(Val::Px(24.0), Val::Px(14.0)),
+                    ..default()
+                },
+                BackgroundColor(Color::srgb(0.3, 0.3, 0.3)),
+                children![(
+                    ViewButtonText,
+                    Text::new("VIEW"),
+                    TextFont { font_size: FontSize::Px(24.0), ..default() },
+                    TextColor(Color::WHITE),
+                )],
+        ))
+        .observe(on_view_button_click);
 }
 
 fn setup_scene(mut commands: Commands) {
@@ -458,6 +490,7 @@ fn drag_input(
     touches: Res<Touches>,
     window: Single<&Window>,
     camera: Single<(&Camera, &GlobalTransform)>,
+    view: Res<ViewMode>,
     mut drag: ResMut<DragStart>,
     mut aim: ResMut<Aim>,
     mut player: Single<(&mut Velocity, &Form), (With<Player>, Without<Transforming>)>,
@@ -466,6 +499,11 @@ fn drag_input(
     let (camera, camera_transform) = camera.into_inner();
     let (mut velocity, form) = player.into_inner();
 
+    if view.active {
+        drag.0 = None;
+        aim.0 = None;
+        return;
+    }
     let Some(p) = read_pointer(&window, &mouse, &touches) else { return; };
 
     if p.just_pressed && velocity.0 == Vec3::ZERO {
@@ -599,12 +637,14 @@ fn camera_follow(
     time: Res<Time>,
     window: Single<&Window>,
     player: Single<&Transform, (With<Player>, Without<Camera3d>)>,
+    view: Res<ViewMode>,
     mut camera: Single<&mut Transform, (With<Camera3d>, Without<Player>)>,
 ) {
     let aspect = window.width() / window.height();
     let zoom = (REF_ASPECT / aspect).sqrt().clamp(1.0, MAX_CAMERA_ZOOM);
 
-    let target = player.translation + Vec3::new(CAMERA_X, CAMERA_Y * zoom, CAMERA_Z * zoom);
+    let look = Vec3::new(view.offset.x, 0.0, view.offset.y);
+    let target = player.translation + look + Vec3::new(CAMERA_X, CAMERA_Y * zoom, CAMERA_Z * zoom);
     let t = 1.0 - (-CAMERA_FOLLOW_SPEED * time.delta_secs()).exp();
     camera.translation = camera.translation.lerp(target, t);
 }
@@ -614,12 +654,15 @@ fn cleanup_level(
     entities: Query<Entity, With<LevelEntity>>,
     mut drag: ResMut<DragStart>,
     mut strokes: ResMut<Strokes>,
+    mut view: ResMut<ViewMode>,
 ) {
     for entity in &entities {
         commands.entity(entity).despawn();
     }
     drag.0 = None;
     strokes.0 = 0;
+
+    *view = ViewMode::default();
 }
 
 enum ResultKind {
@@ -902,4 +945,53 @@ fn update_strokes_ui(
     if strokes.is_changed() || par.is_changed() {
         text.0 = format!("STROKES: {} PAR: {}", strokes.0, par.0);
     }
+}
+
+fn on_view_button_click(_click: On<Pointer<Click>>, mut view: ResMut<ViewMode>) {
+    view.active = !view.active;
+    if !view.active {
+        view.offset = Vec2::ZERO;
+    }
+}
+
+fn update_view_button_label(
+    view: Res<ViewMode>,
+    mut text: Single<&mut Text, With<ViewButtonText>>,
+) {
+    if view.is_changed() {
+        text.0 = if view.active { "BACK" } else { "VIEW" }.to_string();
+    }
+}
+
+/// 見渡しモード中のドラッグでカメラをずらす
+fn view_pan(
+    mouse: Res<ButtonInput<MouseButton>>,
+    touches: Res<Touches>,
+    window: Single<&Window>,
+    camera: Single<(&Camera, &GlobalTransform)>,
+    mut view: ResMut<ViewMode>,
+    mut last: Local<Option<Vec2>>,
+) {
+    if !view.active {
+        *last = None;
+        return;
+    }
+    let (camera, camera_transform) = camera.into_inner();
+
+    let pressing = touches.iter().next().is_some() || mouse.pressed(MouseButton::Left);
+    let Some(p) = read_pointer(&window, &mouse, &touches).filter(|_| pressing) else {
+        *last = None;
+        return;
+    };
+
+    if let Some(prev) = *last {
+        if let (Some(a), Some(b)) = (
+            point_to_ground(prev, camera, camera_transform),
+            point_to_ground(p.pos, camera, camera_transform),
+        ) {
+            view.offset -= Vec2::new(b.x - a.x, b.z - a.z);
+            view.offset = view.offset.clamp_length_max(VIEW_MAX_OFFSET);
+        }
+    }
+    *last = Some(p.pos);
 }
