@@ -257,6 +257,9 @@ fn main() {
         .run();
 }
 
+#[derive(Component)]
+struct FormButton;
+
 fn setup_ui(mut commands: Commands) {
     commands.spawn((
         Node {
@@ -305,6 +308,7 @@ fn setup_ui(mut commands: Commands) {
     ));
     commands
         .spawn((
+                FormButton,
                 Node {
                     position_type: PositionType::Absolute,
                     bottom: Val::Px(24.0),
@@ -636,11 +640,14 @@ fn on_form_button_click(
 fn update_form_button_label(
     form: Single<&Form, With<Player>>,
     mut text: Single<&mut Text, With<FormButtonText>>,
+    mut background: Single<&mut BackgroundColor, With<FormButton>>,
 ) {
-    text.0 = match **form {
-        Form::Human => "TO SHARK".to_string(),
-        Form::Shark => "TO HUMAN".to_string(),
+    let (label, color) = match **form {
+        Form::Human => ("TO SHARK".to_string(), Color::srgb(0.2, 0.35, 0.6)),
+        Form::Shark => ("TO HUMAN".to_string(), Color::srgb(0.75, 0.5, 0.35)),
     };
+    text.0 = label.to_string();
+    background.0 = color;
 }
 
 fn request_transform(
