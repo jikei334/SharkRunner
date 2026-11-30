@@ -33,14 +33,6 @@ const LIGHT_X: f32 = 4.0;
 const LIGHT_Y: f32 = 10.0;
 const LIGHT_Z: f32 = 4.0;
 
-// 横のセルの数
-const MAZE_W: usize = 5;
-// 縦のセルの数
-const MAZE_H: usize = 12;
-// 壁を壊す試行回数
-const EXTRA_OPENINGS: usize = 24;
-const WOMEN_COUNT: usize = 8;
-
 #[derive(Component)]
 pub struct LevelEntity;
 
@@ -85,6 +77,34 @@ struct ViewButtonText;
 
 const VIEW_MAX_OFFSET: f32 = 60.0;
 
+struct HoleSpec {
+    w: usize,
+    h: usize,
+    extra_opennings: usize,
+    women: usize,
+    traps: usize,
+}
+
+const HOLES: [HoleSpec; 6] = [
+    // 1: 直線、障害物なし
+    HoleSpec { w: 1, h: 6, extra_opennings: 0, women: 0, traps: 0 },
+    // 2: そこそこの迷路、障害物なし
+    HoleSpec { w: 3, h: 6, extra_opennings: 6, women: 0, traps: 0 },
+    // 3, 4: 女性が追加
+    HoleSpec { w: 3, h: 8, extra_opennings: 8, women: 3, traps: 0 },
+    HoleSpec { w: 4, h: 9, extra_opennings: 12, women: 5, traps: 0 },
+    // 5, 6: 警官が追加
+    HoleSpec { w: 4, h: 10, extra_opennings: 16, women: 5, traps: 2 },
+    HoleSpec { w: 5, h: 12, extra_opennings: 24, women: 8, traps: 5 },
+];
+
+#[derive(Resource, Default)]
+struct Course {
+    hole: usize,
+    total_strokes: u32,
+    total_par: u32,
+}
+
 #[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum GameState {
     #[default]
@@ -117,8 +137,6 @@ struct Strokes(u32);
 #[derive(Component)]
 struct StrokesText;
 
-const TRAP_COUNT: usize = 6;
-
 fn main() {
     App::new()
         .add_plugins(DefaultPlugins
@@ -143,6 +161,7 @@ fn main() {
         .init_resource::<Strokes>()
         .init_resource::<Par>()
         .init_resource::<ViewMode>()
+        .init_resource::<Course>()
         .init_state::<GameState>()
         .add_systems(Startup, (
                 setup_scene,
@@ -347,10 +366,12 @@ fn setup_level(
     mut materials: ResMut<Assets<StandardMaterial>>,
     seed: Res<Seed>,
     asset_server: Res<AssetServer>,
+    course: Res<Course>,
 ) {
+    let spec = &HOLES[course.hole];
     let mut rng = Rng::new(seed.into_inner());
-    let mut maze = Maze::new(MAZE_H, MAZE_W, EXTRA_OPENINGS, &mut rng);
-    maze.place_traps(TRAP_COUNT, &mut rng);
+    let mut maze = Maze::new(spec.h, spec.w, spec.extra_opennings, &mut rng);
+    maze.place_traps(spec.traps, &mut rng);
     // 地面
     let ground_z = (maze.tile_to_world(0, 0).y + maze.tile_to_world(0, maze.tile_rows() - 1).y) / 2.0;
     commands.spawn((
@@ -431,7 +452,7 @@ fn setup_level(
     }
 
     // 女性
-    for spot in maze.pick_women_spots(WOMEN_COUNT, &mut rng) {
+    for spot in maze.pick_women_spots(spec.women, &mut rng) {
         Woman::spawn(&mut commands, &asset_server, spot.x, spot.y);
     }
 
@@ -779,18 +800,36 @@ fn score_name(strokes: u32, par: u32) -> &'static str {
     }
 }
 
-fn show_clear(mut commands: Commands, strokes: Res<Strokes>, par: Res<Par>) {
+fn show_clear(
+    mut commands: Commands,
+    strokes: Res<Strokes>,
+    par: Res<Par>,
+    mut course: ResMut<Course>,
+) {
+    course.total_strokes += strokes.0;
+    course.total_par += par.0;
+    let last = course.hole + 1 >= HOLES.len();
+
+    let mut subtitle = format!(
+        "{}\nSTROKES: {} PAR: {}",
+        score_name(strokes.0, par.0),
+        strokes.0,
+        par.0,
+    );
+    if last {
+        subtitle += &format!(
+            "\nTOTAL: {} PAR: {}",
+            course.total_strokes,
+            course.total_par,
+        );
+    }
+
     spawn_result_overlay(
         &mut commands,
-        "CLEAR!",
+        if last { "COURSE CLEAR!" } else { "CLEAR!" },
         Color::srgb(1.0, 0.9, 0.2),
-        &format!(
-            "{}\nSTROKES: {} PAR: {}",
-            score_name(strokes.0, par.0),
-            strokes.0,
-            par.0,
-        ),
-        "NEXT MAZE",
+        &subtitle,
+        if last { "PLAY AGAIN" } else { "NEXT HOLE" },
         ResultKind::NextMaze,
     );
 }
@@ -803,8 +842,13 @@ fn on_next_maze_click(
     _click: On<Pointer<Click>>,
     mut next_state: ResMut<NextState<GameState>>,
     mut seed: ResMut<Seed>,
+    mut course: ResMut<Course>,
 ) {
     *seed = Seed::new_with_time();
+    course.hole += 1;
+    if course.hole >= HOLES.len() {
+        *course = Course::default();
+    }
     next_state.set(GameState::Playing);
 }
 
@@ -940,10 +984,17 @@ fn simplify(points: Vec<Vec3>) -> Vec<Vec3> {
 fn update_strokes_ui(
     strokes: Res<Strokes>,
     par: Res<Par>,
+    course: Res<Course>,
     mut text: Single<&mut Text, With<StrokesText>>,
 ) {
-    if strokes.is_changed() || par.is_changed() {
-        text.0 = format!("STROKES: {} PAR: {}", strokes.0, par.0);
+    if strokes.is_changed() || par.is_changed() || course.is_changed() {
+        text.0 = format!(
+            "HOLE {}/{}\nSTROKES: {} PAR: {}",
+            course.hole + 1,
+            HOLES.len(),
+            strokes.0,
+            par.0,
+        );
     }
 }
 

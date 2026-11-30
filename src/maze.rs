@@ -212,7 +212,7 @@ impl Maze {
         let mut tries = 0;
         while spots.len() < women_count && tries < 1000 {
             tries += 1;
-            let r = 2 + rng.range(self.tile_rows() - 7);
+            let r = 2 + rng.range(self.tile_rows().saturating_sub(7).max(1));
             let c = 1 + rng.range(self.tile_cols() - 2);
             if self.walls[r][c]
                 || self.is_trap(c, r)
