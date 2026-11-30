@@ -103,6 +103,7 @@ struct Course {
     hole: usize,
     total_strokes: u32,
     total_par: u32,
+    penalty: u32,
 }
 
 #[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -774,12 +775,19 @@ fn on_start_click(
     next_state.set(GameState::Playing);
 }
 
-fn show_game_over(mut commands: Commands) {
+fn show_game_over(
+    mut commands: Commands,
+    par: Res<Par>,
+    mut course: ResMut<Course>,
+) {
+    course.total_strokes += par.0;
+    course.penalty += par.0;
+
     spawn_result_overlay(
         &mut commands,
         "GAME OVER",
         Color::srgb(0.9, 0.2, 0.2),
-        "",
+        &format!("PENALTY: + {}", par.0),
         "RETRY",
         ResultKind::Retry,
     );
@@ -818,9 +826,10 @@ fn show_clear(
     );
     if last {
         subtitle += &format!(
-            "\nTOTAL: {} PAR: {}",
+            "\nTOTAL: {} PAR: {}\n(PENALTY: +{})",
             course.total_strokes,
             course.total_par,
+            course.penalty,
         );
     }
 
