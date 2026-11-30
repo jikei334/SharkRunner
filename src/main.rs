@@ -419,13 +419,14 @@ fn setup_level(
     ));
 
     // プレイヤー
+    let start = maze.start_pos();
     commands.spawn((
             LevelEntity,
             Player,
             Velocity::default(),
             Form::Human,
             Health(MAX_HEALTH),
-            Transform::from_xyz(0.0, 0.5, 0.0),
+            Transform::from_xyz(start.x, 0.5, start.y),
             Visibility::default(),
     ))
         .with_children(|parent| {

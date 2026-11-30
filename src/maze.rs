@@ -201,7 +201,7 @@ impl Maze {
     }
 
     pub fn par(&self) -> u32 {
-        let Some(start) = self.world_to_tile(Vec2::ZERO) else { return 1; };
+        let start = self.start_tile();
         let Some(path) = self.shortest_path(start) else { return 1; };
         let len: f32 = path.windows(2).map(|w| w[0].distance(w[1])).sum();
         ((len / PAR_DISTANCE).ceil() as u32).max(1)
@@ -326,8 +326,14 @@ impl Maze {
     }
 
     /// プレイヤーの開始タイル
-    fn start_tile(&self) -> (usize, usize) {
+    pub fn start_tile(&self) -> (usize, usize) {
         (2 * (self.w / 2) + 1, 2 * (self.h - 1) + 1)
+    }
+
+    /// プレイヤーの開始位置(ワールド座標のXZ)
+    pub fn start_pos(&self) -> Vec2 {
+        let (c, r) = self.start_tile();
+        self.tile_to_world(c, r)
     }
 
     /// 開始位置に近いか
